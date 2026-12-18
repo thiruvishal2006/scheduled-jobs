@@ -34,6 +34,7 @@ jobs:
         with:
           node-version: 22
       - name: run
+        timeout-minutes: 12
         working-directory: src/pipeline
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
