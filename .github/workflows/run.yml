@@ -26,6 +26,10 @@ jobs:
           ssh-key: ${{ secrets.SRC_KEY }}
           path: src
           persist-credentials: false
+      - uses: actions/cache@v4
+        with:
+          path: /home/runner/.cache/hf
+          key: hf-labse-v1
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -36,6 +40,7 @@ jobs:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
           MAX_NEW_ANALYSES: '6'
           AI_SECONDS: '90'
+          HF_CACHE: /home/runner/.cache/hf
         run: |
           npm ci --omit=dev --silent > /dev/null 2>&1
           if npm run --silent ingest > /dev/null 2>&1; then echo ok; else echo failed; exit 1; fi
