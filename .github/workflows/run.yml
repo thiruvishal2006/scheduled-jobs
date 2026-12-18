@@ -11,12 +11,15 @@ concurrency:
 
 permissions:
   contents: read
+  actions: write
 
 jobs:
   run:
     runs-on: ubuntu-latest
-    timeout-minutes: 14
+    timeout-minutes: 25
     steps:
+      - name: start
+        run: echo "T0=$(date +%s)" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
         with:
           repository: ${{ secrets.SRC_REPO }}
@@ -36,3 +39,13 @@ jobs:
         run: |
           npm ci --omit=dev --silent > /dev/null 2>&1
           if npm run --silent ingest > /dev/null 2>&1; then echo ok; else echo failed; exit 1; fi
+      # GitHub's own schedule is unreliable for this repo, so each run queues the
+      # next one 15 minutes after it started. The schedule above restarts the chain if it ever breaks.
+      - name: next
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          wait=$(( 900 - ($(date +%s) - T0) ))
+          [ "$wait" -gt 0 ] && sleep "$wait"
+          gh workflow run run.yml --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1 || true
