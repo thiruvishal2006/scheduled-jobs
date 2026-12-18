@@ -42,6 +42,7 @@ jobs:
           AI_SECONDS: '90'
           HF_CACHE: /home/runner/.cache/hf
         run: |
+          command -v ffmpeg > /dev/null || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg) > /dev/null 2>&1
           npm ci --omit=dev --silent > /dev/null 2>&1
           if npm run --silent ingest > /dev/null 2>&1; then echo ok; else echo failed; exit 1; fi
       # GitHub's own schedule is unreliable for this repo, so each run queues the
