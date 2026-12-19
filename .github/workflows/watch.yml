@@ -1,0 +1,43 @@
+name: watch
+
+# Second, independent timer: every 30 minutes it checks that updates are fresh,
+# restarts the main timer if they are not (and fails, so GitHub sends an email),
+# then queues itself again. The main timer also restarts this one if it ever stops.
+on:
+  schedule:
+    - cron: '23,53 * * * *'
+  workflow_dispatch: {}
+
+concurrency:
+  group: watch
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: start
+        run: echo "T0=$(date +%s)" >> "$GITHUB_ENV"
+      - name: check
+        env:
+          URL: ${{ secrets.FEED_URL }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ms=$(curl -fsS "$URL" 2>/dev/null | python3 -c "import json,sys;print(json.load(sys.stdin)['fields']['generatedAt']['integerValue'])" 2>/dev/null || echo 0)
+          age=$(( ($(date +%s) - ms / 1000) / 60 ))
+          if [ "$age" -le 40 ]; then echo ok; exit 0; fi
+          gh workflow run run.yml --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1 || true
+          echo stale; exit 1
+      - name: next
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          wait=$(( 1800 - ($(date +%s) - T0) ))
+          [ "$wait" -gt 0 ] && sleep "$wait"
+          gh workflow run watch.yml --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1 || true

@@ -56,3 +56,8 @@ jobs:
           wait=$(( 900 - ($(date +%s) - T0) ))
           [ "$wait" -gt 0 ] && sleep "$wait"
           gh workflow run run.yml --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1 || true
+          # restart the watch timer if it has stopped
+          last=$(gh run list --workflow watch.yml --repo "$GITHUB_REPOSITORY" --limit 1 --json createdAt -q '.[0].createdAt' 2>/dev/null || echo "")
+          if [ -z "$last" ] || [ $(( $(date +%s) - $(date -d "$last" +%s) )) -gt 2700 ]; then
+            gh workflow run watch.yml --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1 || true
+          fi
