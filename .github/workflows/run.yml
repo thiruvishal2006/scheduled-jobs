@@ -2,7 +2,7 @@ name: run
 
 on:
   schedule:
-    - cron: '*/15 * * * *'
+    - cron: '7 * * * *'
   workflow_dispatch: {}
 
 concurrency:
@@ -16,7 +16,7 @@ permissions:
 jobs:
   run:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 80
     steps:
       - name: start
         run: echo "T0=$(date +%s)" >> "$GITHUB_ENV"
@@ -30,31 +30,73 @@ jobs:
         with:
           path: /home/runner/.cache/hf
           key: hf-labse-v2
+      - uses: actions/cache@v4
+        with:
+          path: /home/runner/.cache/emb
+          key: emb-${{ github.run_id }}
+          restore-keys: emb-
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: src/pipeline/tts/requirements.txt
+      - uses: actions/cache@v4
+        with:
+          path: /home/runner/.cache/newz-tts/model
+          key: m-${{ hashFiles('src/pipeline/tts/model.json') }}
+      - name: setup
+        timeout-minutes: 8
+        working-directory: src/pipeline
+        env:
+          TTS_MODEL_DIR: /home/runner/.cache/newz-tts/model
+        run: |
+          command -v ffmpeg > /dev/null || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg) > /dev/null 2>&1
+          if npm ci --omit=dev --silent > /dev/null 2>&1 && bash tts/ci.sh > /dev/null 2>&1; then echo ok; else echo failed; exit 1; fi
+      # One job keeps going for about 55 minutes, one round every 5 minutes, then queues the next job.
       - name: run
-        timeout-minutes: 12
+        timeout-minutes: 62
         working-directory: src/pipeline
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
-          MAX_NEW_ANALYSES: '6'
-          AI_SECONDS: '90'
+          MAX_NEW_ANALYSES: '3'
+          AI_SECONDS: '60'
           HF_CACHE: /home/runner/.cache/hf
+          EMBED_CACHE: /home/runner/.cache/emb/embed.json
+          TTS_PYTHON: python
+          TTS_MODEL_DIR: /home/runner/.cache/newz-tts/model
         run: |
-          command -v ffmpeg > /dev/null || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg) > /dev/null 2>&1
-          npm ci --omit=dev --silent > /dev/null 2>&1
-          if npm run --silent ingest > /dev/null 2>&1; then echo ok; else echo failed; exit 1; fi
-      # GitHub's own schedule is unreliable for this repo, so each run queues the
-      # next one 15 minutes after it started. The schedule above restarts the chain if it ever breaks.
+          end=$(( T0 + 3300 ))
+          ok=0; bad=0
+          while :; do
+            s=$(date +%s)
+            [ $(( s + 240 )) -gt "$end" ] && break
+            # the first round may have to embed every article; later ones only the new ones
+            lim=240; [ $((ok+bad)) -eq 0 ] && lim=480
+            if timeout "$lim" node src/run.js > /dev/null 2>&1; then
+              left=$(( 300 - ($(date +%s) - s) - 15 ))
+              if [ "$left" -ge 30 ]; then
+                VOICE_SECONDS=$left timeout $(( left + 60 )) node src/voice.js > /dev/null 2>&1 || true
+              fi
+              ok=$((ok+1))
+            else
+              bad=$((bad+1))
+            fi
+            rest=$(( s + 300 - $(date +%s) ))
+            [ "$rest" -gt 0 ] && sleep "$rest"
+          done
+          echo "ok $ok, failed $bad"
+          [ "$ok" -gt 0 ]
+      # GitHub's own schedule is unreliable for this repo, so each job queues the next one
+      # as soon as it ends. The hourly schedule above restarts the chain if it ever breaks.
       - name: next
         if: always()
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          wait=$(( 900 - ($(date +%s) - T0) ))
-          [ "$wait" -gt 0 ] && sleep "$wait"
           gh workflow run run.yml --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1 || true
           # restart the watch timer if it has stopped
           last=$(gh run list --workflow watch.yml --repo "$GITHUB_REPOSITORY" --limit 1 --json createdAt -q '.[0].createdAt' 2>/dev/null || echo "")
