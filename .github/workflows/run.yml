@@ -69,6 +69,7 @@ jobs:
           TTS_PYTHON: python
           TTS_MODEL_DIR: /home/runner/.cache/newz-tts/model
         run: |
+          export JOB_CACHE="$RUNNER_TEMP/job"
           end=$(( T0 + 3300 ))
           ok=0; bad=0
           while :; do
