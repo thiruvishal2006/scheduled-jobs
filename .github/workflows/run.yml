@@ -63,6 +63,8 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          R2_KEY_ID: ${{ secrets.R2_KEY_ID }}
+          R2_KEY_SECRET: ${{ secrets.R2_KEY_SECRET }}
           MAX_NEW_ANALYSES: '3'
           AI_SECONDS: '60'
           HF_CACHE: /home/runner/.cache/hf
