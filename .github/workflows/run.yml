@@ -56,10 +56,13 @@ jobs:
           command -v ffmpeg > /dev/null || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg) > /dev/null 2>&1
           if npm ci --omit=dev --silent > /dev/null 2>&1 && bash tts/ci.sh > /dev/null 2>&1; then echo ok; else echo failed; exit 1; fi
       # One job keeps going for about 55 minutes, one round every 5 minutes, then queues the next job.
+      # If the source has changed it ends early, between two rounds, so that the next job starts with the new version.
       - name: run
         timeout-minutes: 62
         working-directory: src/pipeline
         env:
+          SRC_REPO: ${{ secrets.SRC_REPO }}
+          SRC_KEY: ${{ secrets.SRC_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
@@ -75,9 +78,21 @@ jobs:
           export JOB_CACHE="$RUNNER_TEMP/job"
           end=$(( T0 + 3300 ))
           ok=0; bad=0
+          # only this check gets the read-only key, not the programs below
+          k="$RUNNER_TEMP/k"; (umask 077; printf '%s\n' "$SRC_KEY" > "$k"); unset SRC_KEY
+          trap 'rm -f "$k"' EXIT
+          echo 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl' > "$k.hosts"
+          have=$(git -C "$GITHUB_WORKSPACE/src" rev-parse HEAD)
+          changed() {
+            now=$(GIT_SSH_COMMAND="ssh -i $k -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=10 -o UserKnownHostsFile=$k.hosts" \
+              timeout 20 git ls-remote "git@github.com:$SRC_REPO.git" HEAD 2>/dev/null | cut -f1) || true
+            [ -n "$now" ] && [ "$now" != "$have" ]
+          }
           while :; do
             s=$(date +%s)
             [ $(( s + 240 )) -gt "$end" ] && break
+            # (never before the first round, so there is always news)
+            if [ $((ok+bad)) -gt 0 ] && changed; then break; fi
             # the first round may have to embed every article; later ones only the new ones
             lim=240; [ $((ok+bad)) -eq 0 ] && lim=480
             if timeout "$lim" node src/run.js > /dev/null 2>&1; then
